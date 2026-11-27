@@ -72,11 +72,11 @@ def audit(
             ))
         if policy.require_supplier and not component.supplier:
             result.findings.append(Finding(
-                "SG007", "warning", "component is missing supplier information", component.ref
+                "SG007", "error", "component is missing supplier information", component.ref
             ))
         if policy.require_license and not component.licenses:
             result.findings.append(Finding(
-                "SG008", "warning", "component has no declared license", component.ref
+                "SG008", "error", "component has no declared license", component.ref
             ))
 
     if missing_versions > policy.max_components_without_version:
