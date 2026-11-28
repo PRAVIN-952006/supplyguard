@@ -62,15 +62,15 @@ def _text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def _cyclonedx_components(document: dict[str, Any], source: str) -> list[Component]:
-    raw_components = document.get("components", [])
-    if not isinstance(raw_components, list):
-        raise SBOMParseError("CycloneDX components must be an array")
-    result: list[Component] = []
-    for index, raw in enumerate(raw_components):
+def _collect_cyclonedx_components(
+    raw_components: list[Any], source: str, result: list[Component], depth: int = 0
+) -> None:
+    if depth > 32:
+        raise SBOMParseError("CycloneDX component nesting exceeds safety limit (32)")
+    for raw in raw_components:
         if not isinstance(raw, dict):
             continue
-        ref = _text(raw.get("bom-ref")) or f"component-{index + 1}"
+        ref = _text(raw.get("bom-ref")) or f"component-{len(result) + 1}"
         licenses = raw.get("licenses", [])
         license_ids: list[str] = []
         if isinstance(licenses, list):
@@ -95,6 +95,17 @@ def _cyclonedx_components(document: dict[str, Any], source: str) -> list[Compone
             licenses=tuple(license_ids),
             source=source,
         ))
+        nested = raw.get("components")
+        if isinstance(nested, list) and nested:
+            _collect_cyclonedx_components(nested, source, result, depth + 1)
+
+
+def _cyclonedx_components(document: dict[str, Any], source: str) -> list[Component]:
+    raw_components = document.get("components", [])
+    if not isinstance(raw_components, list):
+        raise SBOMParseError("CycloneDX components must be an array")
+    result: list[Component] = []
+    _collect_cyclonedx_components(raw_components, source, result)
     return result
 
 
@@ -179,23 +190,32 @@ def _spdx_references(document: dict[str, Any]) -> tuple[str, ...]:
     relationships = document.get("relationships", [])
     if not isinstance(relationships, list):
         raise SBOMParseError("SPDX relationships must be an array")
-    ignored_refs = {"SPDXRef-DOCUMENT", "NONE", "NOASSERTION"}
+    ignored_refs = {"SPDXRef-DOCUMENT"}
+    sentinels = {"NONE", "NOASSERTION"}
     doc_spdx_id = _text(document.get("SPDXID"))
     if doc_spdx_id:
         ignored_refs.add(doc_spdx_id)
-    files = document.get("files", [])
-    if isinstance(files, list):
-        for file_entry in files:
-            if isinstance(file_entry, dict):
-                file_spdx_id = _text(file_entry.get("SPDXID"))
-                if file_spdx_id:
-                    ignored_refs.add(file_spdx_id)
+    for section in ("files", "snippets"):
+        entries = document.get(section, [])
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict):
+                    entry_id = _text(entry.get("SPDXID"))
+                    if entry_id:
+                        ignored_refs.add(entry_id)
     references: list[str] = []
+    seen: set[str] = set()
     for item in relationships:
         if not isinstance(item, dict):
             continue
         for key in ("spdxElementId", "relatedSpdxElement"):
             value = item.get(key)
-            if isinstance(value, str) and value not in ignored_refs:
+            if (
+                isinstance(value, str)
+                and value not in ignored_refs
+                and value.strip().upper() not in sentinels
+                and value not in seen
+            ):
+                seen.add(value)
                 references.append(value)
     return tuple(references)
