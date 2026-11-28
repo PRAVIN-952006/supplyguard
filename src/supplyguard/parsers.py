@@ -69,7 +69,7 @@ def _collect_cyclonedx_components(
         raise SBOMParseError("CycloneDX component nesting exceeds safety limit (32)")
     for raw in raw_components:
         if not isinstance(raw, dict):
-            continue
+            raise SBOMParseError("CycloneDX component entries must be objects")
         ref = _text(raw.get("bom-ref")) or f"component-{len(result) + 1}"
         licenses = raw.get("licenses", [])
         license_ids: list[str] = []
@@ -116,7 +116,7 @@ def _spdx_components(document: dict[str, Any], source: str) -> list[Component]:
     result: list[Component] = []
     for index, raw in enumerate(raw_packages):
         if not isinstance(raw, dict):
-            continue
+            raise SBOMParseError("SPDX package entries must be objects")
         ref = _text(raw.get("SPDXID")) or f"package-{index + 1}"
         external_refs = raw.get("externalRefs", [])
         purl: str | None = None
@@ -167,17 +167,21 @@ def _cyclonedx_references(document: dict[str, Any]) -> tuple[str, ...]:
             if root_ref:
                 ignored_refs.add(root_ref)
     references: list[str] = []
+    seen: set[str] = set()
     for item in dependencies:
         if not isinstance(item, dict):
             continue
-        source_ref = item.get("ref")
-        if isinstance(source_ref, str) and source_ref not in ignored_refs:
+        source_ref = _text(item.get("ref"))
+        if source_ref and source_ref not in ignored_refs and source_ref not in seen:
+            seen.add(source_ref)
             references.append(source_ref)
         depends_on = item.get("dependsOn", [])
         if isinstance(depends_on, list):
             for value in depends_on:
-                if isinstance(value, str) and value not in ignored_refs:
-                    references.append(value)
+                dep_ref = _text(value)
+                if dep_ref and dep_ref not in ignored_refs and dep_ref not in seen:
+                    seen.add(dep_ref)
+                    references.append(dep_ref)
     return tuple(references)
 
 

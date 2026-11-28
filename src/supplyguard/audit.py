@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from .models import AuditResult, Component, Finding
 
 _PURL_RE = re.compile(
-    r"^pkg:[a-z][a-z0-9.+-]*/(?:[^/\s]+/)*[^/?#@\s]+(?:@[^?#\s]+)?(?:\?[^#\s]+)?(?:#[^\s]+)?$",
+    r"^pkg:[a-z][a-z0-9.+-]*/(?:[^/?#@\s]+/)*[^/?#@\s]+"
+    r"(?:@[^/?#\s]+)?"
+    r"(?:\?[a-z0-9._-]+=[^&#\s]+(?:&[a-z0-9._-]+=[^&#\s]+)*)?"
+    r"(?:#[^\s]+)?$",
     re.IGNORECASE,
 )
 _SEVERITIES = ("error", "warning", "info")

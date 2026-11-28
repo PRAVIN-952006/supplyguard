@@ -165,3 +165,36 @@ def test_spdx_noassertion_supplier_fails_sg007_and_files_spdxid_passes_sg011():
     assert not result.passed
     assert any(item.rule_id == "SG007" and item.severity == "error" for item in result.findings)
     assert not any(item.rule_id == "SG011" for item in result.findings)
+
+
+def test_purl_namespace_delimiters_and_cyclonedx_ref_dedup_and_non_dict_fail():
+    import pytest
+
+    from supplyguard.parsers import SBOMParseError
+
+    bad_purl_doc = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+            {
+                "bom-ref": "pkg-1",
+                "name": "pkg",
+                "version": "1.0.0",
+                "purl": "pkg:pypi/bad?ns/pkg@1.0.0",
+            }
+        ],
+        "dependencies": [
+            {"ref": " pkg-1 ", "dependsOn": [" missing ", "missing"]},
+        ],
+    }
+    fmt, components, metadata, refs = parse_components(bad_purl_doc, "inline3.cdx.json")
+    assert refs == ("pkg-1", "missing")
+    result = audit(fmt, components, metadata, Policy(require_purl=True), refs)
+    assert any(item.rule_id == "SG006" for item in result.findings)
+    assert sum(1 for item in result.findings if item.rule_id == "SG011") == 1
+
+    with pytest.raises(SBOMParseError):
+        parse_components(
+            {"bomFormat": "CycloneDX", "specVersion": "1.5", "components": ["not-an-object"]},
+            "bad.cdx.json",
+        )
