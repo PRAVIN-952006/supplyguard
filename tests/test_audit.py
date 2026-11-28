@@ -69,3 +69,63 @@ def test_require_supplier_and_license_fail_policy():
     assert not result.passed
     assert any(item.rule_id == "SG007" and item.severity == "error" for item in result.findings)
     assert any(item.rule_id == "SG008" and item.severity == "error" for item in result.findings)
+
+
+def test_spdx_document_root_and_sentinels_do_not_trigger_sg011():
+    document = {
+        "spdxVersion": "SPDX-2.3",
+        "SPDXID": "SPDXRef-DOCUMENT",
+        "name": "demo",
+        "documentNamespace": "https://example.invalid/demo",
+        "creationInfo": {"created": "2026-01-01T00:00:00Z", "creators": ["Tool: test"]},
+        "packages": [
+            {
+                "SPDXID": "SPDXRef-Package-app",
+                "name": "app",
+                "versionInfo": "1.0.0",
+                "licenseConcluded": "NOASSERTION",
+                "licenseDeclared": "MIT",
+                "externalRefs": [
+                    {"referenceType": "purl", "referenceLocator": "pkg:pypi/app@1.0.0"}
+                ],
+            }
+        ],
+        "relationships": [
+            {
+                "spdxElementId": "SPDXRef-DOCUMENT",
+                "relationshipType": "DESCRIBES",
+                "relatedSpdxElement": "SPDXRef-Package-app",
+            },
+            {
+                "spdxElementId": "SPDXRef-Package-app",
+                "relationshipType": "DEPENDS_ON",
+                "relatedSpdxElement": "NONE",
+            },
+        ],
+    }
+    fmt, components, metadata, refs = parse_components(document, "inline.spdx.json")
+    result = audit(fmt, components, metadata, Policy(require_purl=True, require_license=True), refs)
+    assert result.passed
+    assert components[0].licenses == ("MIT",)
+
+
+def test_cyclonedx_expression_license_is_recognized():
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "metadata": {"component": {"bom-ref": "app-root", "name": "app"}},
+        "components": [
+            {
+                "bom-ref": "pkg-1",
+                "name": "lib",
+                "version": "1.0.0",
+                "purl": "pkg:pypi/lib@1.0.0",
+                "licenses": [{"expression": "MIT OR Apache-2.0"}],
+            }
+        ],
+        "dependencies": [{"ref": "app-root", "dependsOn": ["pkg-1"]}],
+    }
+    fmt, components, metadata, refs = parse_components(document, "inline.cdx.json")
+    result = audit(fmt, components, metadata, Policy(require_purl=True, require_license=True), refs)
+    assert result.passed
+    assert components[0].licenses == ("MIT OR Apache-2.0",)

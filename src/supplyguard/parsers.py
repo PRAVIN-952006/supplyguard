@@ -76,6 +76,10 @@ def _cyclonedx_components(document: dict[str, Any], source: str) -> list[Compone
         if isinstance(licenses, list):
             for item in licenses:
                 if isinstance(item, dict):
+                    expression = _text(item.get("expression"))
+                    if expression:
+                        license_ids.append(expression)
+                        continue
                     license_data = item.get("license")
                     if isinstance(license_data, dict):
                         value = _text(license_data.get("id")) or _text(license_data.get("name"))
@@ -110,7 +114,14 @@ def _spdx_components(document: dict[str, Any], source: str) -> list[Component]:
                 if isinstance(item, dict) and item.get("referenceType") == "purl":
                     purl = _text(item.get("referenceLocator")) or None
                     break
-        license_value = _text(raw.get("licenseConcluded")) or _text(raw.get("licenseDeclared"))
+        concluded = _text(raw.get("licenseConcluded"))
+        declared = _text(raw.get("licenseDeclared"))
+        sentinels = {"NONE", "NOASSERTION"}
+        license_value = (
+            concluded if concluded and concluded.upper() not in sentinels else (
+                declared if declared and declared.upper() not in sentinels else ""
+            )
+        )
         result.append(Component(
             ref=ref,
             name=_text(raw.get("name")),
@@ -132,13 +143,23 @@ def _cyclonedx_references(document: dict[str, Any]) -> tuple[str, ...]:
     dependencies = document.get("dependencies", [])
     if not isinstance(dependencies, list):
         raise SBOMParseError("CycloneDX dependencies must be an array")
+    ignored_refs: set[str] = set()
+    metadata = document.get("metadata")
+    if isinstance(metadata, dict):
+        root_component = metadata.get("component")
+        if isinstance(root_component, dict):
+            root_ref = _text(root_component.get("bom-ref"))
+            if root_ref:
+                ignored_refs.add(root_ref)
     references: list[str] = []
     for item in dependencies:
         if not isinstance(item, dict):
             continue
         depends_on = item.get("dependsOn", [])
         if isinstance(depends_on, list):
-            references.extend(value for value in depends_on if isinstance(value, str))
+            for value in depends_on:
+                if isinstance(value, str) and value not in ignored_refs:
+                    references.append(value)
     return tuple(references)
 
 
@@ -151,12 +172,16 @@ def _spdx_references(document: dict[str, Any]) -> tuple[str, ...]:
     relationships = document.get("relationships", [])
     if not isinstance(relationships, list):
         raise SBOMParseError("SPDX relationships must be an array")
+    ignored_refs = {"SPDXRef-DOCUMENT", "NONE", "NOASSERTION"}
+    doc_spdx_id = _text(document.get("SPDXID"))
+    if doc_spdx_id:
+        ignored_refs.add(doc_spdx_id)
     references: list[str] = []
     for item in relationships:
         if not isinstance(item, dict):
             continue
         for key in ("spdxElementId", "relatedSpdxElement"):
             value = item.get(key)
-            if isinstance(value, str):
+            if isinstance(value, str) and value not in ignored_refs:
                 references.append(value)
     return tuple(references)
