@@ -122,12 +122,16 @@ def _spdx_components(document: dict[str, Any], source: str) -> list[Component]:
                 declared if declared and declared.upper() not in sentinels else ""
             )
         )
+        raw_supplier = _text(raw.get("supplier"))
+        supplier_value = (
+            raw_supplier if raw_supplier and raw_supplier.upper() not in sentinels else None
+        )
         result.append(Component(
             ref=ref,
             name=_text(raw.get("name")),
             version=_text(raw.get("versionInfo")),
             purl=purl,
-            supplier=_text(raw.get("supplier")) or None,
+            supplier=supplier_value,
             licenses=(license_value,) if license_value else (),
             source=source,
         ))
@@ -155,6 +159,9 @@ def _cyclonedx_references(document: dict[str, Any]) -> tuple[str, ...]:
     for item in dependencies:
         if not isinstance(item, dict):
             continue
+        source_ref = item.get("ref")
+        if isinstance(source_ref, str) and source_ref not in ignored_refs:
+            references.append(source_ref)
         depends_on = item.get("dependsOn", [])
         if isinstance(depends_on, list):
             for value in depends_on:
@@ -176,6 +183,13 @@ def _spdx_references(document: dict[str, Any]) -> tuple[str, ...]:
     doc_spdx_id = _text(document.get("SPDXID"))
     if doc_spdx_id:
         ignored_refs.add(doc_spdx_id)
+    files = document.get("files", [])
+    if isinstance(files, list):
+        for file_entry in files:
+            if isinstance(file_entry, dict):
+                file_spdx_id = _text(file_entry.get("SPDXID"))
+                if file_spdx_id:
+                    ignored_refs.add(file_spdx_id)
     references: list[str] = []
     for item in relationships:
         if not isinstance(item, dict):

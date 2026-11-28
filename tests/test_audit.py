@@ -129,3 +129,39 @@ def test_cyclonedx_expression_license_is_recognized():
     result = audit(fmt, components, metadata, Policy(require_purl=True, require_license=True), refs)
     assert result.passed
     assert components[0].licenses == ("MIT OR Apache-2.0",)
+
+
+def test_spdx_noassertion_supplier_fails_sg007_and_files_spdxid_passes_sg011():
+    document = {
+        "spdxVersion": "SPDX-2.3",
+        "SPDXID": "SPDXRef-DOCUMENT",
+        "name": "demo",
+        "documentNamespace": "https://example.invalid/demo",
+        "creationInfo": {"created": "2026-01-01T00:00:00Z", "creators": ["Tool: test"]},
+        "files": [{"SPDXID": "SPDXRef-File-main", "fileName": "main.py"}],
+        "packages": [
+            {
+                "SPDXID": "SPDXRef-Package-app",
+                "name": "app",
+                "versionInfo": "1.0.0",
+                "supplier": "NOASSERTION",
+                "licenseDeclared": "MIT",
+                "externalRefs": [
+                    {"referenceType": "purl", "referenceLocator": "pkg:pypi/app@1.0.0"}
+                ],
+            }
+        ],
+        "relationships": [
+            {
+                "spdxElementId": "SPDXRef-Package-app",
+                "relationshipType": "CONTAINS",
+                "relatedSpdxElement": "SPDXRef-File-main",
+            }
+        ],
+    }
+    fmt, components, metadata, refs = parse_components(document, "inline2.spdx.json")
+    policy = Policy(require_purl=True, require_supplier=True)
+    result = audit(fmt, components, metadata, policy, refs)
+    assert not result.passed
+    assert any(item.rule_id == "SG007" and item.severity == "error" for item in result.findings)
+    assert not any(item.rule_id == "SG011" for item in result.findings)
