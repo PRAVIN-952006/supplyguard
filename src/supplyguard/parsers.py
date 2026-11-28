@@ -154,6 +154,20 @@ def _cyclonedx_metadata(document: dict[str, Any]) -> dict[str, Any]:
     return metadata if isinstance(metadata, dict) else {}
 
 
+def _collect_ignored_cdx_refs(component: dict[str, Any], ignored: set[str], depth: int = 0) -> None:
+    if depth > 32:
+        raise SBOMParseError("CycloneDX metadata component nesting exceeds safety limit (32)")
+    ref = _text(component.get("bom-ref"))
+    if ref:
+        ignored.add(ref)
+    nested = component.get("components")
+    if isinstance(nested, list):
+        for child in nested:
+            if not isinstance(child, dict):
+                raise SBOMParseError("CycloneDX metadata subcomponent entries must be objects")
+            _collect_ignored_cdx_refs(child, ignored, depth + 1)
+
+
 def _cyclonedx_references(document: dict[str, Any]) -> tuple[str, ...]:
     dependencies = document.get("dependencies", [])
     if not isinstance(dependencies, list):
@@ -163,14 +177,12 @@ def _cyclonedx_references(document: dict[str, Any]) -> tuple[str, ...]:
     if isinstance(metadata, dict):
         root_component = metadata.get("component")
         if isinstance(root_component, dict):
-            root_ref = _text(root_component.get("bom-ref"))
-            if root_ref:
-                ignored_refs.add(root_ref)
+            _collect_ignored_cdx_refs(root_component, ignored_refs)
     references: list[str] = []
     seen: set[str] = set()
     for item in dependencies:
         if not isinstance(item, dict):
-            continue
+            raise SBOMParseError("CycloneDX dependency entries must be objects")
         source_ref = _text(item.get("ref"))
         if source_ref and source_ref not in ignored_refs and source_ref not in seen:
             seen.add(source_ref)
@@ -211,7 +223,7 @@ def _spdx_references(document: dict[str, Any]) -> tuple[str, ...]:
     seen: set[str] = set()
     for item in relationships:
         if not isinstance(item, dict):
-            continue
+            raise SBOMParseError("SPDX relationship entries must be objects")
         for key in ("spdxElementId", "relatedSpdxElement"):
             value = item.get(key)
             if (
